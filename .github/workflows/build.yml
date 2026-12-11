@@ -1,4 +1,4 @@
-name: Build JARVIS (Windows EXE + Android APK)
+herename: Build JARVIS (Windows EXE + Android APK)
 
 on:
   push:
@@ -62,9 +62,9 @@ jobs:
           channel: 'stable'
           cache: true
 
-      # YEH SABSE ZAROORI STEP HAI: Yeh missing Android/iOS folders khud bana dega
+      # Yahan humne project-name specify kar diya hai
       - name: Generate Missing Android Folders
-        run: flutter create . --platforms=android
+        run: flutter create . --platforms=android --project-name jarvis_remote
 
       - name: Install Flutter dependencies
         run: flutter pub get
