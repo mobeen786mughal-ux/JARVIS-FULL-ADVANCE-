@@ -1,4 +1,4 @@
-herename: Build JARVIS (Windows EXE + Android APK)
+name: Build JARVIS (Windows EXE + Android APK)
 
 on:
   push:
