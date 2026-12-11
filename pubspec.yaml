@@ -13,5 +13,13 @@ dependencies:
   flutter_local_notifications: ^17.0.0
   shared_preferences: ^2.2.0
 
+dev_dependencies:
+  flutter_launcher_icons: "^0.13.1"
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "jarvis-android_icon.jpeg"
+
 flutter:
   uses-material-design: true
