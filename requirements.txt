@@ -1,4 +1,4 @@
-PySide6>=6.6
+herePySide6>=6.6
 psutil>=5.9
 requests>=2.31
 pyautogui>=0.9.54
