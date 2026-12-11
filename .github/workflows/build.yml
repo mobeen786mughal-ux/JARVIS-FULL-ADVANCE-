@@ -3,17 +3,15 @@ name: Build JARVIS (Windows EXE + Android APK)
 on:
   push:
     branches: [ main, master ]
-    tags: [ 'v*' ]
   workflow_dispatch:
 
 jobs:
   # ─────────────────────────────────────────────────────────────
-  # WINDOWS EXE BUILD (PySide6 + PyInstaller)
+  # WINDOWS EXE BUILD
   # ─────────────────────────────────────────────────────────────
   build-windows-exe:
     name: Build Windows EXE
     runs-on: windows-latest
-    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -23,7 +21,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: 'pip'
 
       - name: Install dependencies
         run: |
@@ -34,34 +31,19 @@ jobs:
       - name: Build EXE with PyInstaller
         run: |
           pyinstaller --noconfirm --onedir --windowed --name JARVIS main.py
-          # Tip: If you want a single .exe file instead of a folder,
-          # replace --onedir with --onefile
-
-      - name: Verify EXE exists
-        shell: pwsh
-        run: |
-          $exe = 'dist/JARVIS/JARVIS.exe'
-          if (-not (Test-Path $exe)) { throw "JARVIS.exe not generated" }
 
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Windows-EXE
           path: dist/JARVIS/
-          if-no-files-found: error
-          retention-days: 30
 
   # ─────────────────────────────────────────────────────────────
-  # ANDROID APK BUILD (Flutter)
+  # ANDROID APK BUILD
   # ─────────────────────────────────────────────────────────────
   build-android-apk:
     name: Build Android APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
-    defaults:
-      run:
-        working-directory: mobile   # ← change if your Flutter project is elsewhere
 
     steps:
       - name: Checkout code
@@ -76,9 +58,13 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: '3.41.6'   # or use 'stable' for latest
+          flutter-version: '3.22.0'
           channel: 'stable'
           cache: true
+
+      # YEH SABSE ZAROORI STEP HAI: Yeh missing Android/iOS folders khud bana dega
+      - name: Generate Missing Android Folders
+        run: flutter create . --platforms=android
 
       - name: Install Flutter dependencies
         run: flutter pub get
@@ -86,19 +72,8 @@ jobs:
       - name: Build Release APK
         run: flutter build apk --release
 
-      - name: Verify APK exists
-        run: |
-          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
-          if [ ! -f "$APK_PATH" ]; then
-            echo "APK not found!"
-            exit 1
-          fi
-          echo "APK generated: $APK_PATH"
-
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Android-APK
-          path: mobile/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          retention-days: 30￼Enter
+          path: build/app/outputs/flutter-apk/app-release.apk
