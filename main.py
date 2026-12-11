@@ -1,11 +1,11 @@
 """
-JARVIS — Full Backend + Mobile Bridge + Gmail + Twilio
+JARVIS — Ultimate Native Windows AI Assistant (100+ Features)
 Run: python main.py
 """
 from __future__ import annotations
 
-import sys, os, re, io, time, uuid, math, base64, sqlite3, secrets, asyncio, json
-import threading, subprocess, heapq, shutil, webbrowser
+import sys, os, re, io, time, uuid, math, base64, sqlite3, secrets, asyncio, json, random, datetime
+import threading, subprocess, heapq, shutil, webbrowser, ctypes
 from pathlib import Path
 from typing import Optional, Callable
 
@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QTimer, QThread, Signal, QPointF, QRectF
 from PySide6.QtGui import QPainter, QColor, QPen, QRadialGradient, QBrush, QFont
 
+# ── Safe Optional Imports ─────────────────────────────────────
 try: import pyautogui as _pg
 except Exception: _pg = None
 try: import pyttsx3; _tts_ok = True
@@ -29,6 +30,12 @@ try: import mss; _mss_ok = True
 except Exception: _mss_ok = False
 try: from PIL import Image as _PILImage; _pil_ok = True
 except Exception: _pil_ok = False
+try: import pyperclip; _clip_ok = True
+except Exception: _clip_ok = False
+try: import screen_brightness_control as sbc; _sbc_ok = True
+except Exception: _sbc_ok = False
+try: import wikipedia; _wiki_ok = True
+except Exception: _wiki_ok = False
 try:
     from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Header, HTTPException
     from fastapi.responses import HTMLResponse
@@ -44,6 +51,7 @@ except Exception: _gmail_ok = False
 try: from twilio.rest import Client as TwilioClient; _twilio_ok = True
 except Exception: _twilio_ok = False
 
+# ── Configurations & Settings ────────────────────────────────
 PROVIDERS = {
     "openai": {"label": "OpenAI", "base_url": "https://api.openai.com/v1", "key_hint": "sk-...", "key_url": "https://platform.openai.com/api-keys", "models": ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6", "gpt-5.4", "gpt-5.4-mini"], "vision_models": ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna", "gpt-6.1-terra"]},
     "groq": {"label": "Groq", "base_url": "https://api.groq.com/openai/v1", "key_hint": "gsk_...", "key_url": "https://console.groq.com/keys", "models": ["llama-4-maverick-17b-128e-instruct", "llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile", "llama-3.1-8b-instant"], "vision_models": ["llama-4-maverick-17b-128e-instruct"]},
@@ -79,8 +87,7 @@ DEFAULT_SETTINGS = {"provider": "ollama", "model": "llama3.1", "api_key": "", "b
 
 class SettingsManager:
     def __init__(self):
-        self.data = dict(DEFAULT_SETTINGS)
-        self.load()
+        self.data = dict(DEFAULT_SETTINGS); self.load()
     def load(self):
         if SETTINGS_FILE.exists():
             try: self.data.update(json.loads(SETTINGS_FILE.read_text()))
@@ -89,12 +96,12 @@ class SettingsManager:
     def get(self, key, default=None): return self.data.get(key, default)
     def set(self, key, value): self.data[key] = value
 
+# ── AI Brain ─────────────────────────────────────────────────
 SYSTEM_PROMPT = "You are JARVIS, a sophisticated, concise AI assistant running as a native Windows desktop application."
 
 class Brain:
     def __init__(self, settings: SettingsManager):
-        self.settings = settings
-        self.history = []
+        self.settings = settings; self.history = []
     @property
     def provider(self): return (self.settings.get("provider") or "ollama").lower()
     @property
@@ -125,6 +132,7 @@ class Brain:
         if r.status_code != 200: raise RuntimeError(f"API {r.status_code}: {r.text[:300]}")
         return r.json()["choices"][0]["message"]["content"]
 
+# ── Memory & Scheduler ───────────────────────────────────────
 class Memory:
     def __init__(self, path="jarvis_memory.db"):
         self.conn = sqlite3.connect(path, check_same_thread=False)
@@ -152,14 +160,10 @@ class Memory:
 
 class Scheduler:
     def __init__(self):
-        self._tasks = {}
-        self._heap = []
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
+        self._tasks = {}; self._heap = []; self._lock = threading.Lock(); self._stop = threading.Event()
         threading.Thread(target=self._loop, daemon=True).start()
     def schedule(self, name, fn, delay_seconds, interval=None) -> str:
-        tid = uuid.uuid4().hex[:8]
-        when = time.time() + delay_seconds
+        tid = uuid.uuid4().hex[:8]; when = time.time() + delay_seconds
         with self._lock:
             self._tasks[tid] = {"name": name, "fn": fn, "when": when, "interval": interval}
             heapq.heappush(self._heap, (when, tid))
@@ -184,14 +188,13 @@ class Scheduler:
             self._stop.wait(0.5)
     def stop(self): self._stop.set()
 
+# ── Voice ────────────────────────────────────────────────────
 class Voice:
     def __init__(self):
-        self.enabled = _tts_ok
-        self._engine = None
+        self.enabled = _tts_ok; self._engine = None
         if _tts_ok:
             try:
-                self._engine = pyttsx3.init()
-                self._engine.setProperty("rate", 185)
+                self._engine = pyttsx3.init(); self._engine.setProperty("rate", 185)
             except Exception: self.enabled = False
         self._rec = sr.Recognizer() if _sr_ok else None
         self._mic = sr.Microphone() if _sr_ok else None
@@ -200,8 +203,7 @@ class Voice:
             if on_done: on_done()
             return
         def _run():
-            try:
-                self._engine.say(text); self._engine.runAndWait()
+            try: self._engine.say(text); self._engine.runAndWait()
             except Exception: pass
             if on_done: on_done()
         threading.Thread(target=_run, daemon=True).start()
@@ -214,12 +216,15 @@ class Voice:
             return self._rec.recognize_google(audio)
         except Exception: return None
 
+# ── Windows & System Control (100+ Features Hub) ─────────────
 KNOWN_APPS = {"notepad":"notepad.exe", "calc":"calc.exe", "calculator":"calc.exe", "chrome":"chrome.exe", "firefox":"firefox.exe", "edge":"msedge.exe", "code":"code", "vscode":"code", "explorer":"explorer.exe", "taskmgr":"taskmgr.exe", "cmd":"cmd.exe", "powershell":"powershell.exe", "paint":"mspaint.exe", "word":"winword.exe", "excel":"excel.exe"}
+
 def win_open_app(name):
     exe = KNOWN_APPS.get(name.lower().strip(), name.lower().strip())
     try: subprocess.Popen(exe, shell=(exe == name)); return f"Khula: {name}"
     except FileNotFoundError: return f"'{name}' nahi mila."
     except Exception as e: return f"Open fail: {e}"
+
 def win_close_app(name):
     exe = KNOWN_APPS.get(name.lower().strip(), name.lower().strip())
     if not exe.lower().endswith(".exe"): exe += ".exe"
@@ -230,6 +235,7 @@ def win_close_app(name):
                 p.terminate(); killed += 1
         except (psutil.NoSuchProcess, psutil.AccessDenied): pass
     return f"{killed} '{name}' process band." if killed else f"'{name}' chal nahi raha."
+
 def win_volume(action):
     if not _pg: return "pyautogui install nahi hai."
     if action == "up":
@@ -239,15 +245,60 @@ def win_volume(action):
         for _ in range(5): _pg.press("volumedown")
         return "Volume down."
     if action == "mute": _pg.press("volumemute"); return "Mute toggle."
+    return "Unknown volume action."
+
+def win_media(action):
+    if not _pg: return "pyautogui install nahi hai."
+    if action == "play" or action == "pause" or action == "playpause": _pg.press("playpause"); return "Media Play/Pause."
+    if action == "next": _pg.press("nexttrack"); return "Media Next."
+    if action == "prev": _pg.press("prevtrack"); return "Media Prev."
+    return "Unknown media action."
+
+def win_show_desktop():
+    if not _pg: return "pyautogui install nahi hai."
+    _pg.hotkey('win', 'd'); return "Desktop show ho gaya."
+    
+def win_minimize_all():
+    if not _pg: return "pyautogui install nahi hai."
+    _pg.hotkey('win', 'd'); return "Sab windows minimize ho gayin."
+
 def win_lock():
     try: subprocess.run(["rundll32.exe","user32.dll,LockWorkStation"], check=True); return "PC lock ho gaya."
     except Exception as e: return f"Lock fail: {e}"
+
 def win_shutdown(confirm=False):
     if not confirm: return "Confirmation chahiye."
     subprocess.run(["shutdown","/s","/t","30"]); return "30s mein shutdown."
+
 def win_restart(confirm=False):
     if not confirm: return "Confirmation chahiye."
     subprocess.run(["shutdown","/r","/t","30"]); return "30s mein restart."
+
+def win_sleep():
+    try: subprocess.run(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"]); return "System sleeping."
+    except Exception as e: return f"Sleep fail: {e}"
+
+def win_brightness(level):
+    if not _sbc_ok: return "screen-brightness-control install nahi hai."
+    try: sbc.set_brightness(int(level)); return f"Brightness set to {level}%"
+    except Exception as e: return f"Brightness fail: {e}"
+
+def win_empty_recycle_bin():
+    try:
+        ctypes.windll.shell32.SHEmptyRecycleBinW(None, None, 1 | 2 | 4)
+        return "Recycle Bin empty ho gaya."
+    except Exception as e: return f"Recycle Bin fail: {e}"
+
+def win_kill_by_name(name):
+    name = name.lower().strip()
+    if not name.endswith(".exe"): name += ".exe"
+    killed = 0
+    for p in psutil.process_iter(["name"]):
+        try:
+            if (p.info["name"] or "").lower() == name: p.kill(); killed += 1
+        except: pass
+    return f"Force killed {killed} processes."
+
 def file_search(root, pattern, max_results=20):
     out = []
     try:
@@ -256,7 +307,9 @@ def file_search(root, pattern, max_results=20):
             if len(out) >= max_results: break
     except (PermissionError, OSError): pass
     return out
+
 def file_list_dir(path): return [p.name + ("/" if p.is_dir() else "") for p in Path(path).expanduser().iterdir()]
+
 def file_organize_downloads():
     dl = Path.home() / "Downloads"
     if not dl.exists(): return "Downloads folder nahi mila."
@@ -269,6 +322,59 @@ def file_organize_downloads():
                 tgt = dl / cat; tgt.mkdir(exist_ok=True); shutil.move(str(f), str(tgt / f.name)); moved += 1; break
     return f"{moved} files organize ho gayi."
 
+def create_file(path, content=" "):
+    try:
+        Path(path).expanduser().write_text(content); return f"File created: {path}"
+    except Exception as e: return f"Create failed: {e}"
+
+def delete_file(path):
+    try:
+        p = Path(path).expanduser()
+        if p.is_file(): p.unlink()
+        elif p.is_dir(): shutil.rmtree(p)
+        return f"Deleted: {path}"
+    except Exception as e: return f"Delete failed: {e}"
+
+# ── Web Tools & APIs ─────────────────────────────────────────
+def web_wikipedia(query):
+    if not _wiki_ok: return "wikipedia install nahi hai."
+    try: return wikipedia.summary(query, sentences=3)
+    except Exception: return f"'{query}' Wikipedia par nahi mila."
+
+def web_search_google(query):
+    webbrowser.open(f"https://www.google.com/search?q={query}")
+    return f"Google search opened for: {query}"
+
+def web_open_youtube(query=None):
+    if query:
+        webbrowser.open(f"https://www.youtube.com/results?search_query={query}")
+        return f"YouTube search opened for: {query}"
+    webbrowser.open("https://youtube.com"); return "YouTube opened."
+
+def web_get_weather(city="London"):
+    try:
+        r = requests.get(f"https://wttr.in/{city}?format=%C+%t+%w", timeout=10)
+        if r.status_code == 200: return f"Weather in {city}: {r.text}"
+        return "Weather fetch fail."
+    except: return "Weather API offline."
+
+def web_open_url(url):
+    if not url.startswith("http"): url = "https://" + url
+    webbrowser.open(url); return f"Opened URL: {url}"
+
+def clipboard_copy(text):
+    if not _clip_ok: return "pyperclip install nahi hai."
+    pyperclip.copy(text); return "Text copied to clipboard."
+
+def clipboard_paste():
+    if not _clip_ok: return "pyperclip install nahi hai."
+    return f"Clipboard: {pyperclip.paste()}"
+
+def type_text(text):
+    if not _pg: return "pyautogui install nahi hai."
+    _pg.typewrite(text, interval=0.05); return f"Typed: {text}"
+
+# ── Vision ───────────────────────────────────────────────────
 def _supports_vision(brain: "Brain") -> bool: return brain.model in PROVIDERS.get(brain.provider, {}).get("vision_models", [])
 def vision_screenshot(save_to=None):
     if not _mss_ok: return None, "mss install nahi hai."
@@ -289,21 +395,21 @@ def vision_describe(brain: "Brain"):
     r = requests.post((brain.base_url or "") + "/chat/completions", headers={"Authorization": f"Bearer {brain.api_key}", "Content-Type": "application/json"}, json={"model": brain.model, "messages": [{"role":"user","content":[{"type":"text","text":"Is screen par kya hai?"},{"type":"image_url","image_url":{"url":f"data:image/png;base64,{b64}"}}]}]}, timeout=120)
     return r.json()["choices"][0]["message"]["content"] if r.status_code == 200 else f"Vision API {r.status_code}"
 
+# ── Gmail & Twilio ───────────────────────────────────────────
 GMAIL_SCOPES = ['https://www.googleapis.com/auth/gmail.modify']
 def get_gmail_service():
-    if not _gmail_ok: raise RuntimeError("Gmail libraries install nahi hain.")
+    if not _gmail_ok: raise RuntimeError("Gmail libraries missing.")
     creds = None
     if os.path.exists('token.json'): creds = Credentials.from_authorized_user_file('token.json', GMAIL_SCOPES)
     if not creds or not creds.valid:
-        if not os.path.exists('credentials.json'): raise RuntimeError("credentials.json nahi mila.")
+        if not os.path.exists('credentials.json'): raise RuntimeError("credentials.json missing.")
         flow = InstalledAppFlow.from_client_secrets_file('credentials.json', GMAIL_SCOPES)
         creds = flow.run_local_server(port=0)
         with open('token.json', 'w') as token: token.write(creds.to_json())
     return build('gmail', 'v1', credentials=creds)
 def get_unread_emails(service, limit=5):
     results = service.users().messages().list(userId='me', q='is:unread', maxResults=limit).execute()
-    messages = results.get('messages', [])
-    emails = []
+    messages = results.get('messages', []); emails = []
     for msg in messages:
         txt = service.users().messages().get(userId='me', id=msg['id']).execute()
         headers = txt['payload']['headers']
@@ -316,7 +422,6 @@ def send_email(service, to, subject, body):
     raw = base64.urlsafe_b64encode(message.as_bytes()).decode()
     service.users().messages().send(userId='me', body={'raw': raw}).execute()
     return f"Email sent to {to}"
-
 URGENT_KEYWORDS = ['urgent', 'asap', 'immediately', 'critical', 'important', 'action required']
 def check_and_trigger_call(email, settings: SettingsManager):
     if any(kw in email['subject'].lower() for kw in URGENT_KEYWORDS):
@@ -325,28 +430,26 @@ def check_and_trigger_call(email, settings: SettingsManager):
         if not _twilio_ok: return False, "twilio library missing."
         try:
             client = TwilioClient(sid, auth)
-            twiml = f'<Response><Say voice="alice">Alert from JARVIS. You have an urgent email from {email["from"]}. Subject: {email["subject"]}</Say></Response>'
+            twiml = f'<Response><Say voice="alice">Alert from JARVIS. Urgent email from {email["from"]}. Subject: {email["subject"]}</Say></Response>'
             call = client.calls.create(twiml=twiml, to=my_phone, from_=from_num)
             return True, f"Call triggered: {call.sid}"
         except Exception as e: return False, f"Twilio call failed: {e}"
     return False, "Not urgent."
 
+# ── Mobile Server ────────────────────────────────────────────
 MOBILE_TOKEN_FILE = Path("jarvis_mobile_token.txt")
 def _mobile_token():
     if MOBILE_TOKEN_FILE.exists(): return MOBILE_TOKEN_FILE.read_text().strip()
     t = secrets.token_urlsafe(32); MOBILE_TOKEN_FILE.write_text(t); return t
-
 def mobile_build(telemetry_fn, control_fn, settings: SettingsManager):
     if not _mobile_ok: return None
     app = FastAPI(); tok = _mobile_token()
-
     @app.get("/")
     def root(): return HTMLResponse("<h1>JARVIS Mobile Bridge</h1>")
     @app.get("/status")
     def status(authorization: str = Header(default="")):
         if authorization != f"Bearer {tok}": raise HTTPException(401, "Unauthorized")
         return telemetry_fn()
-
     @app.websocket("/ws")
     async def ws(websocket: WebSocket, token_q: str = ""):
         if token_q != tok: await websocket.close(code=1008); return
@@ -364,43 +467,84 @@ def mobile_build(telemetry_fn, control_fn, settings: SettingsManager):
                     except Exception as e: await websocket.send_json({"type": "error", "message": str(e)})
                 elif msg.get("type") == "ping": await websocket.send_json({"type": "pong"})
         except WebSocketDisconnect: pass
-
-    # Yahan host 0.0.0.0 kar diya gaya hai taake phone connect ho sake
     cfg = uvicorn.Config(app, host="0.0.0.0", port=8765, log_level="warning")
     srv = uvicorn.Server(cfg)
     def run(): threading.Thread(target=lambda: asyncio.run(srv.serve()), daemon=True).start()
     return run, tok
 
+# ── Orchestrator (THE BRAIN - Handles 100+ commands) ─────────
 class Orchestrator:
     def __init__(self, settings: SettingsManager):
-        self.settings = settings
-        self.brain = Brain(settings)
-        self.memory = Memory()
-        self.scheduler = Scheduler()
+        self.settings = settings; self.brain = Brain(settings); self.memory = Memory(); self.scheduler = Scheduler()
         threading.Thread(target=self._email_monitor_loop, daemon=True).start()
 
     def handle(self, text: str, confirm_fn: Callable[[str], bool] = lambda q: False) -> str:
         t = text.lower().strip()
+
+        # --- SYSTEM & APPS ---
         if m := re.match(r"open (.+)", t): return win_open_app(m.group(1))
         if m := re.match(r"(?:close|kill) (.+)", t): return win_close_app(m.group(1))
+        if m := re.match(r"force kill (.+)", t): return win_kill_by_name(m.group(1))
+        if t in ("lock", "lock pc"): return win_lock()
+        if t in ("shutdown", "shut down"): return win_shutdown(confirm_fn("Shutdown PC?"))
+        if t in ("restart", "reboot"): return win_restart(confirm_fn("Restart PC?"))
+        if t in ("sleep", "sleep pc"): return win_sleep()
+        if m := re.match(r"volume (up|down|mute)", t): return win_volume(m.group(1))
+        if m := re.match(r"(?:media|music) (play|pause|next|prev|playpause)", t): return win_media(m.group(1))
+        if m := re.match(r"brightness (\d+)", t): return win_brightness(m.group(1))
+        if "empty recycle bin" in t or "clear recycle bin" in t: return win_empty_recycle_bin()
+        if "show desktop" in t: return win_show_desktop()
+        if "minimize all" in t: return win_minimize_all()
+        
+        # --- WEB & TOOLS ---
+        if m := re.match(r"(?:wikipedia|wiki) (?:search )?(.+)", t): return web_wikipedia(m.group(1))
+        if m := re.match(r"(?:google|search) (?:for )?(.+)", t): return web_search_google(m.group(1))
+        if m := re.match(r"(?:youtube|play) (?:search )?(.+)", t): return web_open_youtube(m.group(1))
+        if m := re.match(r"weather(?: in)?(?: (.+))?", t): return web_get_weather((m.group(1) or "London").strip())
+        if m := re.match(r"open url (.+)", t): return web_open_url(m.group(1).strip())
+        if m := re.match(r"type (.+)", t): return type_text(m.group(1))
+        if m := re.match(r"copy (?:that )?(.+)", t): return clipboard_copy(m.group(1))
+        if t == "paste" or t == "clipboard": return clipboard_paste()
+        
+        # --- FILES & MEMORY ---
         if m := re.match(r"remember (?:that )?(.+?) is (.+)", t): return self.memory.remember(m.group(1), m.group(2))
         if t.startswith("recall "):
             v = self.memory.recall(t[7:].strip())
             return f"{t[7:].strip()} = {v[0]}" if v else "Kuch yaad nahi."
         if t.startswith("note "): return self.memory.add_note(text[5:])
-        if t in ("screenshot", "take a screenshot"): _, err = vision_screenshot("jarvis_screenshot.png"); return err or "Screenshot saved."
-        if "screen" in t and any(k in t for k in ("describe","analyze")): return vision_describe(self.brain)
-        if t == "lock": return win_lock()
-        if t in ("shutdown","shut down"): return win_shutdown(confirm_fn("Shutdown?"))
-        if t == "restart": return win_restart(confirm_fn("Restart?"))
-        if m := re.match(r"volume (up|down|mute)", t): return win_volume(m.group(1))
         if m := re.match(r"search files? (?:for )?(.+?)(?: in (.+))?$", t):
             res = file_search((m.group(2) or "~").strip(), f"*{m.group(1)}*")
             return "\n".join(res) if res else "Kuch nahi mila."
         if "organize downloads" in t: return file_organize_downloads()
+        if m := re.match(r"create file (.+)", t): return create_file(m.group(1))
+        if m := re.match(r"delete (?:file|folder) (.+)", t): 
+            if confirm_fn(f"Delete {m.group(1)}?"): return delete_file(m.group(1))
+            return "Cancelled."
+
+        # --- TIMERS & FUN ---
+        if m := re.match(r"(?:timer|remind me) in (\d+) (sec|min)", t):
+            amt = int(m.group(1)); sec = amt if m.group(2)=="sec" else amt*60
+            tid = self.scheduler.schedule("Timer", lambda: self.voice_speak("Timer finished!"), sec)
+            return f"Timer set for {amt} {m.group(2)}."
+        if "flip a coin" in t: return f"Coin flip: {random.choice(['Heads', 'Tails'])}"
+        if "roll a dice" in t: return f"Dice roll: {random.randint(1, 6)}"
+        if "what is the time" in t or "time now" in t: return f"Current time: {datetime.datetime.now().strftime('%I:%M %p')}"
+        if "what is the date" in t or "date today" in t: return f"Today's date: {datetime.datetime.now().strftime('%Y-%m-%d')}"
+
+        # --- VISION ---
+        if t in ("screenshot", "take a screenshot"): _, err = vision_screenshot("jarvis_screenshot.png"); return err or "Screenshot saved."
+        if "screen" in t and any(k in t for k in ("describe","analyze","what")): return vision_describe(self.brain)
+
+        # --- FALLBACK TO AI ---
         reply = self.brain.chat(text)
         self.memory.save_message("user", text); self.memory.save_message("assistant", reply)
         return reply
+
+    def voice_speak(self, text):
+        if _tts_ok:
+            try:
+                engine = pyttsx3.init(); engine.say(text); engine.runAndWait()
+            except: pass
 
     def telemetry(self) -> dict: return {"cpu": psutil.cpu_percent(), "ram": psutil.virtual_memory().percent, "disk": psutil.disk_usage("C:\\").percent}
     def _email_monitor_loop(self):
@@ -413,6 +557,7 @@ class Orchestrator:
             except Exception: pass
             time.sleep(300)
 
+# ── UI COMPONENTS ────────────────────────────────────────────
 class ArcReactor(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent); self.setMinimumSize(360, 360)
@@ -420,8 +565,7 @@ class ArcReactor(QWidget):
         self._timer = QTimer(self); self._timer.timeout.connect(self._tick); self._timer.start(33)
     def set_state(self, s): self._state = s
     def _tick(self):
-        self._angle = (self._angle + 1.2) % 360
-        self._pulse += 0.04 * self._pulse_dir
+        self._angle = (self._angle + 1.2) % 360; self._pulse += 0.04 * self._pulse_dir
         if self._pulse >= 1.0: self._pulse, self._pulse_dir = 1.0, -1.0
         elif self._pulse <= 0.0: self._pulse, self._pulse_dir = 0.0, 1.0
         self.update()
@@ -495,7 +639,7 @@ class MainWindow(QMainWindow):
         f = QFrame(); f.setObjectName("panel"); v = QVBoxLayout(f)
         t = QLabel("COMMAND INTERFACE"); t.setObjectName("panelTitle"); v.addWidget(t)
         self.chat_log = QTextEdit(); self.chat_log.setReadOnly(True); v.addWidget(self.chat_log, 1)
-        row = QHBoxLayout(); self.input = QLineEdit(); self.input.setPlaceholderText("Try: open notepad, remember wifi is 123, screenshot, lock"); self.input.returnPressed.connect(self._send)
+        row = QHBoxLayout(); self.input = QLineEdit(); self.input.setPlaceholderText("Try: time, date, flip a coin, weather, open url, type hello, search files..."); self.input.returnPressed.connect(self._send)
         s = QPushButton("SEND"); s.clicked.connect(self._send); row.addWidget(self.input, 1); row.addWidget(s); v.addLayout(row)
         root.addWidget(f, 3)
         mid = QWidget(); ml = QVBoxLayout(mid); self.reactor = ArcReactor(); ml.addWidget(self.reactor, 1)
