@@ -1,17 +1,23 @@
-name: Build JARVIS (Windows EXE + Android APK)
+name: Build & Release JARVIS
 
 on:
   push:
     branches: [ main, master ]
-  workflow_dispatch:
+    tags:
+      - 'v*' # Agar aap v1.0 jaisa tag lagayenge to release banega
+  workflow_dispatch: # Manual run karne ki permission
+
+permissions:
+  contents: write # Release banane ke liye yeh zaroori hai
 
 jobs:
   # ─────────────────────────────────────────────────────────────
-  # WINDOWS EXE BUILD
+  # 1. WINDOWS EXE BUILD
   # ─────────────────────────────────────────────────────────────
   build-windows-exe:
     name: Build Windows EXE
     runs-on: windows-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -21,29 +27,44 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: 'pip'
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-          pip install pyinstaller
+          pip install pyinstaller Pillow
+
+      - name: Convert JPEG to ICO for Windows
+        run: |
+          python -c "from PIL import Image; img = Image.open('jarvis-windows_icon.jpeg'); img.save('jarvis_icon.ico')"
 
       - name: Build EXE with PyInstaller
         run: |
-          pyinstaller --noconfirm --onedir --windowed --name JARVIS main.py
+          pyinstaller --noconfirm --onedir --windowed --name JARVIS --icon=jarvis_icon.ico main.py
 
-      - name: Upload Windows EXE artifact
-        uses: actions/upload-artifact@v4
+      # PyInstaller ek folder banata hai, usko ZIP karna zaroori hai release ke liye
+      - name: Zip Windows EXE Folder
+        run: |
+          Compress-Archive -Path dist/JARVIS/* -DestinationPath JARVIS-Windows.zip
+
+      - name: Upload Windows to Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: JARVIS-Windows-EXE
-          path: dist/JARVIS/
+          # Agar tag nahi hai to v1.0.1, v1.0.2 waghera auto ban jayega
+          tag_name: v1.0.${{ github.run_number }}
+          name: JARVIS Release v1.0.${{ github.run_number }}
+          draft: false
+          prerelease: false
+          files: JARVIS-Windows.zip
 
   # ─────────────────────────────────────────────────────────────
-  # ANDROID APK BUILD
+  # 2. ANDROID APK BUILD
   # ─────────────────────────────────────────────────────────────
   build-android-apk:
     name: Build Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout code
@@ -62,18 +83,28 @@ jobs:
           channel: 'stable'
           cache: true
 
-      # Yahan humne project-name specify kar diya hai
       - name: Generate Missing Android Folders
         run: flutter create . --platforms=android --project-name jarvis_remote
 
       - name: Install Flutter dependencies
         run: flutter pub get
 
+      - name: Apply Custom Android Icon
+        run: dart run flutter_launcher_icons
+
       - name: Build Release APK
         run: flutter build apk --release
 
-      - name: Upload Android APK artifact
-        uses: actions/upload-artifact@v4
+      # APK ka naam professional karna
+      - name: Rename APK
+        run: |
+          mv build/app/outputs/flutter-apk/app-release.apk JARVIS-Android.apk
+
+      - name: Upload Android to Release
+        uses: softprops/action-gh-release@v2
         with:
-          name: JARVIS-Android-APK
-          path: build/app/outputs/flutter-apk/app-release.apk
+          tag_name: v1.0.${{ github.run_number }}
+          name: JARVIS Release v1.0.${{ github.run_number }}
+          draft: false
+          prerelease: false
+          files: JARVIS-Android.apk
